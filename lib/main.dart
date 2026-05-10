@@ -1,5 +1,23 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+
+Future<List<dynamic>> fetchStudySessions(String telegramId) async {
+  final url = Uri.parse(
+    'https://script.google.com/macros/s/AKfycby4z8mluB4KUVRqHgoe3rgpre7O0Z-C-y_ehqV3UWA_R-lW4KpYoaUKy6UiZuDRPjU/exec?telegram_id=$telegramId',
+  );
+
+  final response = await http.get(url);
+
+  if (response.statusCode != 200) {
+    throw Exception('Failed to load sessions');
+  }
+
+  return jsonDecode(response.body);
+}
 
 void main() {
   runApp(const MyApp());
@@ -32,8 +50,11 @@ class _HomePageState extends State<HomePage> {
   String selectedHappyFarmer = 'images/happyfarmer.jpeg';
   String selectedSadFarmer = 'images/sadfarmer.jpeg';
   String name = 'Farmer';
+  String telegramId = '';
+  List<dynamic> studySessions = [];
   Timer? timer;
   final TextEditingController _controller = TextEditingController();
+  final TextEditingController _telegramController = TextEditingController();
 
   void startTimer() {
     timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
@@ -105,6 +126,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     timer?.cancel();
     _controller.dispose();
+    _telegramController.dispose();
     super.dispose();
   }
 
@@ -223,10 +245,21 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: TextField(
+              controller: _telegramController,
+              decoration: InputDecoration(
+                labelText: 'Telegram ID',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
           ElevatedButton(
             onPressed: () {
               setState(() {
                 name = _controller.text.isEmpty ? 'Farmer' : _controller.text;
+                telegramId = _telegramController.text;
               });
             },
             child: Text("Save"),
@@ -253,14 +286,47 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildStudy() {
+    if (telegramId.isEmpty) {
+      return Center(child: Text('Please set your Telegram ID in Profile'));
+    }
+    return FutureBuilder<List<dynamic>>(
+      future: fetchStudySessions(telegramId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(child: CircularProgressIndicator());
+        } else if (snapshot.hasError) {
+          return Center(child: Text('Error: ${snapshot.error}'));
+        } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
+          return Center(child: Text('No study sessions found'));
+        } else {
+          return ListView.builder(
+            itemCount: snapshot.data!.length,
+            itemBuilder: (context, index) {
+              var session = snapshot.data![index];
+              return ListTile(
+                title: Text(
+                  '${session['date']} - ${session['subject']} - ${session['minutes']} min',
+                ),
+                subtitle: Text('Notes: ${session['notes']}'),
+              );
+            },
+          );
+        }
+      },
+    );
+  }
+
   Widget _buildPage() {
     switch (_selectedIndex) {
       case 0:
         return _buildHome();
       case 1:
-        return _buildForest();
+        return _buildStudy();
       case 2:
         return _buildProfile();
+      case 3:
+        return _buildStudy();
       default:
         return _buildHome();
     }
@@ -271,7 +337,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       body: _buildPage(),
       appBar: AppBar(
-        title: Text("${name}'s harvest: $streak"),
+        title: Text("$name's harvest: $streak"),
         centerTitle: true,
         backgroundColor: Colors.pinkAccent,
       ),
